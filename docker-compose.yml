@@ -1,0 +1,85 @@
+version: '3.8'
+
+# ============================================================
+#  NoSQL Security Lab -- Docker Compose
+#  Seance 4 : API Node.js vulnerable + MongoDB securise
+# ============================================================
+
+services:
+
+  # ── MongoDB securise ──────────────────────────────────────
+  mongo:
+    image: mongo:7
+    container_name: mongo-soc-api
+    # Liaison sur localhost uniquement (pas expose sur le reseau)
+    ports:
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: adminSoc
+      MONGO_INITDB_ROOT_PASSWORD: Passw0rd_S3cure!
+    volumes:
+      - mongo-data:/data/db
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+    networks:
+      - soc-net
+    restart: unless-stopped
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── API Node.js (version securisee) ──────────────────────
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: soc-api
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      MONGO_URI: mongodb://soc_app:App_S3cure!@mongo:27017/soc_lite?authSource=soc_lite
+      NODE_ENV: production
+      PORT: 3000
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - soc-net
+    restart: unless-stopped
+
+  # ── API Node.js (version vulnerable -- pour les demos) ────
+  api-vuln:
+    build:
+      context: ./api-vulnerable
+      dockerfile: Dockerfile
+    container_name: soc-api-vuln
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      # Instance insecure separee pour ne pas polluer les donnees
+      MONGO_URI: mongodb://mongo:27017/soc_lite_vuln
+      NODE_ENV: development
+      PORT: 3000
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - soc-net
+    restart: unless-stopped
+    profiles:
+      - vuln  # Demarre uniquement avec: docker compose --profile vuln up
+
+# ── Volumes ──────────────────────────────────────────────────
+volumes:
+  mongo-data:
+    driver: local
+
+# ── Reseaux ──────────────────────────────────────────────────
+networks:
+  soc-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
